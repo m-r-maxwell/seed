@@ -3,6 +3,9 @@ name="seed"
 version="0.1.0"
 requires-python=">=3.12"
 dependencies=["typer","pydantic>=2","pyyaml","faker","pandas","rich","numpy"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/seed"]
 [project.scripts]
 seed="seed.cli.main:app"
 [build-system]

@@ -1,0 +1,6 @@
+generator: products
+count: 100
+seed: 42
+output:
+  format: csv
+  path: products.csv

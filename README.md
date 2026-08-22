@@ -15,7 +15,7 @@ A declarative synthetic dataset generation framework.
 Seed models realistic datasets using configurable generators, relationships,
 and business rules instead of simply producing random fake records.
 
-This repository is an architectural scaffold for v0.1.
+This repository is a working v0.1 prototype.
 
 ## Quickstart
 
@@ -30,8 +30,22 @@ pip install -e .
 The project exposes a CLI entrypoint `seed` (configured in `pyproject.toml`). You can also run the CLI directly from the repository root with `PYTHONPATH=src`:
 
 ```bash
-# run via package entrypoint (after pip install -e .)
-seed generate examples/customer.yaml --output customers.csv
+# generate people directly (prints JSON records to the terminal)
+seed generate people --count 10 --seed 42
+seed generate products --count 10 --seed 42
+seed generate orders --count 10 --seed 42
+
+# generate a reproducible CSV fixture set
+seed generate people --count 100 --locale en_US --seed 42 --format csv --output people.csv
+
+# run a reusable YAML field-schema job (the positional path remains supported)
+seed generate examples/customer.yaml --output customers.csv --seed 42
+
+# run a reusable domain job, with flags overriding YAML when supplied
+seed generate --config examples/people.yaml
+seed generate --config examples/products.yaml
+seed generate --config examples/orders.yaml
+seed generate --config examples/people.yaml --count 25 --format json --output people.json
 
 # or run directly from the repo (no install required)
 PYTHONPATH=src python -m seed.cli.main generate examples/customer.yaml --output customers.csv
@@ -40,24 +54,63 @@ PYTHONPATH=src python -m seed.cli.main generate examples/customer.yaml --output 
 Other commands:
 
 ```bash
-seed validate examples/customer.yaml   # validate config and generator params
-seed inspect examples/customer.yaml    # print dataset schema summary
-python ml/explore_dataset.py dataset.csv  # quick EDA script (requires pandas)
+seed validate examples/customer.yaml         # validate config and generator params
+seed inspect examples/customer.yaml          # print dataset schema summary
+seed inspect examples/customer.yaml -f json  # emit normalized JSON for tools/CI
+seed stats examples/customer.yaml            # summarize field and generator counts
+seed generators                              # list built-in generators
+seed --version                               # print the installed Seed version
 ```
 
 ## Notes
 
 - `generate` supports a number of built-in generator types: `uuid`, `faker`, `normal`, `categorical`, `const`, `sequence`, and `sample`.
-- Use `--quiet` or `-q` with `generate` to run without progress output (useful for CI):
+- Built-in domain generators: `people` creates coherent names/contact details; `products` creates category-aware names, SKUs, prices, and stock status; `orders` calculates consistent quantities, subtotals, tax, totals, and timestamps.
+- Use `--seed` to reproduce either domain or field-schema output. Use `--locale` with domain generators for locale-aware Faker data.
+- A domain job YAML uses `generator`, `count`, optional `locale`/`seed`, and an `output` block. CLI flags override its values for one-off runs.
+- Use `--quiet` or `-q` with file output to suppress status messages (useful for CI):
 
 ```bash
-seed generate examples/customer.yaml --output customers.csv --quiet
+seed generate people --count 100 --format json --output people.json --seed 42 --quiet
 ```
+
+## Domain job YAML
+
+`people`, `products`, and `orders` all support the same reusable job format.
+Ready-to-run examples are available in [examples](/Users/matt/src/Seed/examples):
+
+```bash
+seed generate --config examples/people.yaml
+seed generate --config examples/products.yaml
+seed generate --config examples/orders.yaml
+```
+
+For example, an orders job can be written as:
+
+```yaml
+generator: orders
+count: 250
+locale: en_US
+seed: 42
+output:
+  format: csv
+  path: orders.csv
+```
+
+`products` does not require a locale, while `people` and `orders` use it for Faker-based customer information. Any command-line `--count`, `--seed`, `--locale`, `--format`, or `--output` value overrides the YAML setting.
 
 ## Development tasks
 
 This repo includes a `Taskfile.yaml` with common tasks for running and experimenting. See `Taskfile.yaml` for details.
 
-## Next steps / Suggestions
+## Development
 
-See `suggestions.md` for suggested improvements such as making generators pluggable, adding `inspect --format json`, and unit tests for `validate` and `generate --quiet`.
+Run the standard-library test suite without extra test dependencies:
+
+```bash
+PYTHONPATH=src python -m unittest discover -s tests
+```
+
+## Next steps
+
+The next architectural milestone is additional coherent domain generators (companies, reviews, and loans), followed by relationships and business-rule evaluation.

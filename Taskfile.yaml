@@ -38,6 +38,11 @@ tasks:
     cmds:
       - PYTHONPATH=src python -m seed.cli.main inspect examples/customer.yaml
 
+  test:
+    desc: Run the unit test suite
+    cmds:
+      - PYTHONPATH=src python -m unittest discover -s tests
+
   clean:
     desc: Remove generated artifacts
     cmds:

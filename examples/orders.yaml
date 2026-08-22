@@ -1,0 +1,7 @@
+generator: orders
+count: 250
+locale: en_US
+seed: 42
+output:
+  format: csv
+  path: orders.csv

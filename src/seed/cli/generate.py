@@ -1,186 +1,110 @@
-import csv
-import random
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
 import typer
-import yaml
-import uuid
-from faker import Faker
-from typing import Any, Dict
-
 from rich.console import Console
-from rich.progress import Progress, BarColumn, TextColumn, TimeRemainingColumn
 
-from seed.config.schema import DatasetConfig
-
-app = typer.Typer()
-
-
-def _build_registry():
-    def const_gen(cfg, idx):
-        return cfg.get("value")
-
-    def sequence_gen(cfg, idx):
-        start = cfg.get("start", 0)
-        step = cfg.get("step", 1)
-        return start + idx * step
-
-    def sample_gen(cfg, idx):
-        choices = cfg.get("choices", [])
-        return random.choice(choices) if choices else None
-
-    return {
-        "const": const_gen,
-        "sequence": sequence_gen,
-        "sample": sample_gen,
-    }
+from seed.config.loader import is_domain_job_config, load_config, load_domain_job_config
+from seed.generators.domains import get_domain_generator
+from seed.generators.registry import build_registry, validate_fields
+from seed.output.writers import write_records
 
 
-def _build_extended_registry():
-    fake = Faker()
+def generate(
+    target: str | None = typer.Argument(None, help="Built-in domain name or legacy YAML configuration path."),
+    config: str | None = typer.Option(None, "--config", "-c", help="Path to a YAML generation job or field-schema configuration."),
+    count: int | None = typer.Option(None, "--count", "-n", min=1, help="Number of domain records to generate (default: 10)."),
+    format: str | None = typer.Option(None, "--format", "-f", help="Output format: console, csv, or json."),
+    output: str | None = typer.Option(None, "--output", "-o", help="Destination file for csv or json output."),
+    seed: int | None = typer.Option(None, "--seed", help="Random seed for reproducible output."),
+    locale: str | None = typer.Option(None, "--locale", help="Faker locale for domain generation (default: en_US)."),
+    quiet: bool = typer.Option(False, "--quiet", "-q", help="Suppress status messages."),
+) -> None:
+    """Generate a built-in domain or a YAML-defined dataset."""
+    config_path = config or (target if target and Path(target).is_file() else None)
+    if config_path:
+        try:
+            is_domain_job = is_domain_job_config(config_path)
+        except Exception as error:
+            Console().print(f"[red]Invalid config: {error}[/red]")
+            raise typer.Exit(code=2) from error
+        if is_domain_job:
+            _generate_domain_job(config_path, count=count, format=format, output=output, seed=seed, locale=locale, quiet=quiet)
+        else:
+            _generate_schema(config_path, format=format, output=output, seed=seed, quiet=quiet)
+        return
+    if not target:
+        raise typer.BadParameter("provide a domain name or --config PATH", param_hint="target")
 
-    def uuid_gen(cfg: Dict[str, Any], idx: int):
-        return str(uuid.uuid4())
-
-    def faker_gen(cfg: Dict[str, Any], idx: int):
-        provider = cfg.get("provider")
-        if not provider:
-            return None
-        fn = getattr(fake, provider, None)
-        if fn is None:
-            return None
-        return fn()
-
-    def normal_gen(cfg: Dict[str, Any], idx: int):
-        mean = cfg.get("mean", 0)
-        stddev = cfg.get("stddev", 1)
-        val = random.gauss(mean, stddev)
-        if cfg.get("round", False):
-            return round(val)
-        return val
-
-    def categorical_gen(cfg: Dict[str, Any], idx: int):
-        values = cfg.get("values", {})
-        if isinstance(values, dict):
-            choices = list(values.keys())
-            weights = list(values.values())
-            return random.choices(choices, weights=weights, k=1)[0]
-        if isinstance(values, list):
-            return random.choice(values)
-        return None
-
-    base = _build_registry()
-    base.update({
-        "uuid": uuid_gen,
-        "faker": faker_gen,
-        "normal": normal_gen,
-        "categorical": categorical_gen,
-    })
-    return base
+    _generate_domain(target, count=count or 10, format=format or "console", output=output, seed=seed, locale=locale or "en_US", quiet=quiet)
 
 
-@app.callback(invoke_without_command=True)
-def generate(config: str = typer.Argument(...), output: str = "dataset.csv", quiet: bool = typer.Option(False, "--quiet", "-q", help="Suppress console output and progress")):
-    """Load YAML config, validate it, generate rows, and export CSV."""
+def _generate_domain(
+    name: str, *, count: int, format: str, output: str | None, seed: int | None, locale: str, quiet: bool,
+) -> None:
+    generator = get_domain_generator(name)
+    if generator is None:
+        raise typer.BadParameter(f"unknown generator '{name}'; run 'seed generators' to discover options", param_hint="target")
+    destination = output if output is not None else (None if format == "console" else f"{name}.{format}")
+    try:
+        write_records(generator.generate(count, locale=locale, seed=seed), format=format, output=destination, fieldnames=generator.fields)
+    except ValueError as error:
+        raise typer.BadParameter(str(error)) from error
+
+    if not quiet and format != "console":
+        Console().print(f"[bold green]Done:[/bold green] wrote {count} {name} records to {destination}")
+
+
+def _generate_domain_job(
+    config_path: str, *, count: int | None, format: str | None, output: str | None, seed: int | None, locale: str | None, quiet: bool,
+) -> None:
     console = Console()
+    try:
+        job = load_domain_job_config(config_path)
+    except Exception as error:
+        console.print(f"[red]Invalid config: {error}[/red]")
+        raise typer.Exit(code=2) from error
 
-    if not quiet:
-        console.print("Loading configuration...\n")
+    _generate_domain(
+        job.generator,
+        count=count if count is not None else job.count,
+        format=format or job.output.format,
+        output=output if output is not None else job.output.path,
+        seed=seed if seed is not None else job.seed,
+        locale=locale or job.locale,
+        quiet=quiet,
+    )
 
-    with open(config, "r") as fh:
-        raw = yaml.safe_load(fh)
 
-    def _normalize(raw_conf: Dict[str, Any]) -> Dict[str, Any]:
-        # rows: support 'rows' or 'size'
-        rows = raw_conf.get("rows") or raw_conf.get("size") or raw_conf.get("count")
-        if rows is None:
-            raise typer.BadParameter("missing rows/size in config")
+def _generate_schema(
+    config_path: str, *, format: str | None, output: str | None, seed: int | None, quiet: bool,
+) -> None:
+    console = Console()
+    try:
+        dataset = load_config(config_path)
+    except Exception as error:
+        console.print(f"[red]Invalid config: {error}[/red]")
+        raise typer.Exit(code=2) from error
 
-        fields_raw = raw_conf.get("fields")
-        if fields_raw is None:
-            raise typer.BadParameter("missing fields in config")
+    registry = build_registry(seed if seed is not None else dataset.seed)
+    errors = validate_fields(dataset.fields, registry)
+    if errors:
+        for error in errors:
+            console.print(f"[red]{error}[/red]")
+        raise typer.Exit(code=2)
 
-        fields: Dict[str, Any] = {}
-        # support list of field definitions or mapping
-        if isinstance(fields_raw, list):
-            for item in fields_raw:
-                name = item.get("name")
-                gen = item.get("generator") or {}
-                gtype = gen.get("type")
-                cfg = {k: v for k, v in gen.items() if k != "type"}
-                fields[name] = {"type": gtype, "config": cfg}
-        elif isinstance(fields_raw, dict):
-            for name, v in fields_raw.items():
-                if isinstance(v, dict) and "type" in v:
-                    fields[name] = {"type": v["type"], "config": v.get("config", {})}
-                else:
-                    # assume mapping to generator spec
-                    fields[name] = v
-        else:
-            raise typer.BadParameter("unsupported fields format")
+    output_format = format or "csv"
+    destination = output if output is not None else (None if output_format == "console" else f"{dataset.name}.{output_format}")
 
-        return {"rows": int(rows), "fields": fields}
+    def records() -> Iterator[dict[str, Any]]:
+        for index in range(dataset.rows):
+            yield {name: registry[field.type](field.config, index) for name, field in dataset.fields.items()}
 
-    norm = _normalize(raw)
-    cfg = DatasetConfig.model_validate(norm)
+    try:
+        write_records(records(), format=output_format, output=destination, fieldnames=list(dataset.fields))
+    except ValueError as error:
+        raise typer.BadParameter(str(error)) from error
 
-    registry = _build_extended_registry()
-    field_items = list(cfg.fields.items())
-
-    console.print("\n[green]✓ Configuration valid[/green]\n")
-
-    used_types = sorted({fcfg.type for _, fcfg in field_items})
-    console.print("Registered generators:")
-    for t in used_types:
-        if t in registry:
-            console.print(f"    [green]✓ {t}[/green]")
-        else:
-            console.print(f"    [red]✗ {t}[/red]")
-
-    console.print(f"\nGenerating {cfg.rows} records...\n")
-
-    # Open output and stream rows; show progress only when not quiet
-    with open(output, "w", newline="") as outfh:
-        writer = csv.DictWriter(outfh, fieldnames=[n for n, _ in field_items])
-        writer.writeheader()
-
-        if quiet:
-            for i in range(cfg.rows):
-                row = {}
-                for name, fcfg in field_items:
-                    gen = registry.get(fcfg.type)
-                    if gen is None:
-                        raise typer.Exit(code=2)
-                    val = gen(fcfg.config, i)
-                    row[name] = "" if val is None else str(val).replace("\r", " ").replace("\n", " ")
-                writer.writerow(row)
-        else:
-            with Progress(
-                TextColumn("{task.description}"),
-                BarColumn(),
-                TextColumn("{task.percentage:>3.0f}%"),
-                TimeRemainingColumn(),
-                console=console,
-            ) as progress:
-                task = progress.add_task("", total=cfg.rows)
-                for i in range(cfg.rows):
-                    row = {}
-                    for name, fcfg in field_items:
-                        gen = registry.get(fcfg.type)
-                        if gen is None:
-                            console.print(f"Unknown generator type: {fcfg.type}", style="red")
-                            raise typer.Exit(code=2)
-                        val = gen(fcfg.config, i)
-                        if val is None:
-                            sval = ""
-                        else:
-                            sval = str(val).replace("\r", " ").replace("\n", " ")
-                        row[name] = sval
-                    writer.writerow(row)
-
-    if not quiet:
-        console.print("\nWriting {}\n".format(output))
-        console.print("[bold green]Done![/bold green]\n")
-
-        console.print("Generated:")
-        console.print(f"    {output}\n")
-        console.print("Rows:")
-        console.print(f"    {cfg.rows}")
+    if not quiet and output_format != "console":
+        console.print(f"[bold green]Done:[/bold green] wrote {dataset.rows} rows to {destination}")

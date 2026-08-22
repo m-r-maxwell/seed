@@ -1,0 +1,7 @@
+generator: people
+count: 100
+locale: en_US
+seed: 42
+output:
+  format: csv
+  path: people.csv
