@@ -5,7 +5,9 @@ from typing import Any
 import typer
 from rich.console import Console
 
-from seed.config.loader import is_domain_job_config, load_config, load_domain_job_config
+from seed.config.loader import load_config, load_domain_job_config, load_raw_config
+from seed.config.schema import RelatedJobConfig
+from seed.engine.related import generate_job, plan_job
 from seed.generators.domains import get_domain_generator
 from seed.generators.registry import build_registry, validate_fields
 from seed.output.writers import write_records
@@ -25,11 +27,29 @@ def generate(
     config_path = config or (target if target and Path(target).is_file() else None)
     if config_path:
         try:
-            is_domain_job = is_domain_job_config(config_path)
+            raw_config = load_raw_config(config_path)
         except Exception as error:
             Console().print(f"[red]Invalid config: {error}[/red]")
             raise typer.Exit(code=2) from error
-        if is_domain_job:
+        if "datasets" in raw_config:
+            if target and config:
+                raise typer.BadParameter("do not combine a target with --config")
+            if count is not None:
+                raise typer.BadParameter("set counts per dataset in the configuration", param_hint="--count")
+            try:
+                job = RelatedJobConfig.model_validate(raw_config)
+                output_format = format or job.output.format
+                output_dir = output or job.output.path or "seed-output"
+                job_locale = locale or job.locale
+                order = plan_job(job, output_format=output_format, output_dir=output_dir, locale=job_locale, config_path=config_path)
+                paths = generate_job(job, order=order, output_format=output_format, output_dir=output_dir, seed=seed if seed is not None else job.seed, locale=job_locale)
+            except (ValueError, OSError) as error:
+                Console(stderr=True).print(f"[red]Invalid related dataset job: {error}[/red]")
+                raise typer.Exit(code=2) from error
+            if not quiet:
+                for path in paths:
+                    Console().print(f"Wrote {path}")
+        elif "generator" in raw_config and "fields" not in raw_config:
             _generate_domain_job(config_path, count=count, format=format, output=output, seed=seed, locale=locale, quiet=quiet)
         else:
             _generate_schema(config_path, format=format, output=output, seed=seed, quiet=quiet)

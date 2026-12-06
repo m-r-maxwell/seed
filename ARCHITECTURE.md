@@ -16,8 +16,7 @@
 - generators/
 
 The configuration loader normalizes YAML at one boundary, and the generator
-registry owns both generator execution and parameter validation. CSV export is
-currently part of the `generate` command.
+registry owns both generator execution and parameter validation.
 
 `seed generators` exposes registry metadata for discovery. `people`, `products`,
 and `orders` are domain generators; they yield records independently of the chosen writer.
@@ -26,10 +25,15 @@ The `output/` layer streams those records to console, CSV, or JSON.
 An optional seed is propagated to field and domain generators so equivalent
 commands/configurations reproduce output within the same Seed version.
 
+Related dataset jobs are planned in `engine/related.py`. Orders can reference
+people and products by ID; the engine generates dependencies first and retains
+referenced parent records in memory while streaming output. Related jobs write
+one CSV or JSON file per dataset.
+
 ## Future Packages
 
-- engine/ (relationships and rules)
-- exporters/ (formats beyond CSV)
+- engine/ (additional relationships and rules)
+- exporters/ (formats beyond CSV and JSON)
 - plugins/ (external generator discovery)
 
 The YAML configuration is considered the primary public API of Seed.

@@ -99,6 +99,40 @@ output:
 
 `products` does not require a locale, while `people` and `orders` use it for Faker-based customer information. Any command-line `--count`, `--seed`, `--locale`, `--format`, or `--output` value overrides the YAML setting.
 
+## Related datasets
+
+Generate customers, products, and orders together using the example job:
+
+```bash
+seed validate examples/ecommerce.yaml
+seed generate --config examples/ecommerce.yaml
+seed generate --config examples/ecommerce.yaml --seed 42 --format json --output ./fixtures
+```
+
+The example writes `customers.csv`, `products.csv`, and `orders.csv` to `seed-output/`. Each order has `customer_id` and `product_id` values that reference records in the corresponding files; its customer details, product details, and price match those records. The example configuration is:
+
+```yaml
+seed: 42
+output:
+  format: csv
+  path: seed-output
+datasets:
+  customers:
+    generator: people
+    count: 100
+  products:
+    generator: products
+    count: 50
+  orders:
+    generator: orders
+    count: 500
+    references:
+      customer_id: customers.id
+      product_id: products.id
+```
+
+Dataset names can be customized; Seed generates referenced datasets first. For related jobs, `--output` is a directory and `--format` accepts `csv` or `json`. Paths are relative to the current working directory. The seed, locale, format, and output directory can be overridden on the command line; counts are set per dataset in YAML. Existing files with the same dataset names are overwritten. Referenced datasets are held in memory to select parents; order records are streamed. This initial relationship support requires both customer and product references on an orders dataset.
+
 ## Development tasks
 
 This repo includes a `Taskfile.yaml` with common tasks for running and experimenting. See `Taskfile.yaml` for details.
@@ -113,4 +147,4 @@ PYTHONPATH=src python -m unittest discover -s tests
 
 ## Next steps
 
-The next architectural milestone is additional coherent domain generators (companies, reviews, and loans), followed by relationships and business-rule evaluation.
+Next steps include additional coherent domain generators (companies, reviews, and loans), more relationship types, and business-rule evaluation.

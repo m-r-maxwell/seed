@@ -1,0 +1,18 @@
+seed: 42
+locale: en_US
+output:
+  format: csv
+  path: seed-output
+datasets:
+  customers:
+    generator: people
+    count: 100
+  products:
+    generator: products
+    count: 50
+  orders:
+    generator: orders
+    count: 500
+    references:
+      customer_id: customers.id
+      product_id: products.id

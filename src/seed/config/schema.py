@@ -1,6 +1,6 @@
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class FieldConfig(BaseModel):
@@ -26,3 +26,18 @@ class DomainJobConfig(BaseModel):
     locale: str = "en_US"
     seed: int | None = None
     output: OutputConfig = Field(default_factory=OutputConfig)
+
+
+class RelatedDatasetConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    generator: str
+    count: int = Field(gt=0)
+    references: dict[str, str] = Field(default_factory=dict)
+
+
+class RelatedJobConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    datasets: dict[str, RelatedDatasetConfig] = Field(min_length=1)
+    seed: int | None = None
+    locale: str = "en_US"
+    output: OutputConfig = Field(default_factory=lambda: OutputConfig(format="csv", path="seed-output"))

@@ -1,7 +1,9 @@
 import typer
 from rich.console import Console
 
-from seed.config.loader import load_config
+from seed.config.loader import load_config, load_raw_config
+from seed.config.schema import RelatedJobConfig
+from seed.engine.related import plan_job
 from seed.generators.registry import build_registry, validate_fields
 
 
@@ -9,6 +11,12 @@ def validate(config: str = typer.Argument(..., help="Path to a Seed YAML configu
     """Validate a Seed YAML configuration and its generators."""
     console = Console()
     try:
+        raw = load_raw_config(config)
+        if "datasets" in raw:
+            job = RelatedJobConfig.model_validate(raw)
+            plan_job(job, output_format=job.output.format, output_dir=job.output.path or "seed-output", locale=job.locale, config_path=config)
+            console.print(f"[green]✓ Valid related dataset job:[/green] {len(job.datasets)} datasets")
+            return
         dataset = load_config(config)
     except Exception as error:
         console.print(f"[red]Invalid config: {error}[/red]")
