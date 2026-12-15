@@ -77,6 +77,25 @@ class SeedCliTests(unittest.TestCase):
         self.assertIn({"name": "uuid", "kind": "field", "description": "Generate a UUID4 value."}, payload)
         self.assertIn({"name": "people", "kind": "domain", "description": "Generate coherent people with identity and contact details."}, payload)
 
+    def test_validate_shipped_domain_job_without_generating_output(self) -> None:
+        example = Path(__file__).resolve().parents[1] / "examples" / "people.yaml"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = Path(temp_dir) / "people.csv"
+            config = Path(temp_dir) / "people.yaml"
+            config.write_text(example.read_text(encoding="utf-8").replace("path: people.csv", f"path: {output.as_posix()}"), encoding="utf-8")
+            result = self.runner.invoke(app, ["validate", str(config)])
+            self.assertEqual(result.exit_code, 0, result.output)
+            self.assertIn("people (100 records)", result.output)
+            self.assertFalse(output.exists())
+
+    def test_validate_unknown_domain_job_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config = Path(temp_dir) / "config.yaml"
+            config.write_text("generator: nonexistent_domain\ncount: 1\n", encoding="utf-8")
+            result = self.runner.invoke(app, ["validate", str(config)])
+            self.assertEqual(result.exit_code, 2, result.output)
+            self.assertIn("unknown generator 'nonexistent_domain'", result.output)
+
     def test_people_generation_is_reproducible_and_coherent(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             directory = Path(temp_dir)
