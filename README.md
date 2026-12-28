@@ -77,7 +77,7 @@ seed generate people --count 100 --format json --output people.json --seed 42 --
 ## Domain job YAML
 
 `people`, `products`, and `orders` all support the same reusable job format.
-Ready-to-run examples are available in [examples](/Users/matt/src/Seed/examples):
+Ready-to-run examples are available in [examples](examples/):
 
 ```bash
 seed generate --config examples/people.yaml
@@ -132,6 +132,10 @@ datasets:
 ```
 
 Dataset names can be customized; Seed generates referenced datasets first. For related jobs, `--output` is a directory and `--format` accepts `csv` or `json`. Paths are relative to the current working directory. The seed, locale, format, and output directory can be overridden on the command line; counts are set per dataset in YAML. Existing files with the same dataset names are overwritten. Referenced datasets are held in memory to select parents; order records are streamed. This initial relationship support requires both customer and product references on an orders dataset.
+
+## Machine learning example
+
+[Warehouse late-delivery walkthrough](examples/warehouse-ml/README.md) generates reproducible synthetic shipments with Seed, splits the data, and trains a simple classifier. No new core dependencies.
 
 ## Development tasks
 
