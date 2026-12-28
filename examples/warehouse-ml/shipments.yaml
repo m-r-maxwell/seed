@@ -1,0 +1,19 @@
+name: warehouse_shipments
+rows: 4000
+seed: 42
+fields:
+  shipment_id:
+    type: sequence
+    start: 1
+  distance_km:
+    type: sample
+    choices: [50, 100, 180, 250, 400, 550, 700, 900, 1100, 1400]
+  backlog_orders:
+    type: sample
+    choices: [0, 10, 20, 30, 40, 50, 70, 90, 120, 150]
+  service_tier:
+    type: categorical
+    values:
+      economy: 0.50
+      standard: 0.35
+      express: 0.15
